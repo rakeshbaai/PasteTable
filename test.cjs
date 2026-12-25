@@ -1,0 +1,15 @@
+const assert = require('node:assert/strict');
+const html = require('node:fs').readFileSync(__dirname+'/index.html','utf8');
+const core = html.split('<script id="core">')[1].split('</script>')[0];
+const convert = new Function(core+';return convert')();
+assert.equal(convert('').markdown,'');
+assert.equal(convert('A\tB\r\nx|y\t1\r\n').markdown,'| A | B |\n| --- | --- |\n| x\\|y | 1 |');
+assert.deepEqual(convert('a\tb\nc').rows,[['a','b'],['c','']]);
+assert.deepEqual(convert('x\t').rows,[['x','']]);
+assert.deepEqual(convert('x',false).rows,[['Column 1'],['x']]);
+assert.deepEqual(convert('"a\tb"\t"say ""hi"""').rows,[['a\tb','say "hi"']]);
+assert.ok(convert('"a\r\nb"').markdown.includes('a<br>b'));
+assert.ok(convert('<b>&').markdown.includes('&lt;b&gt;&amp;'));
+assert.throws(()=>convert('"unfinished'),/Close/);
+assert.throws(()=>convert('\t'.repeat(999)+'\n'.repeat(501)),/smaller/);
+console.log('10 tests passed');

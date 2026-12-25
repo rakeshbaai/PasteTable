@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>PasteTable · Spreadsheet to GitHub Markdown</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;padding:4vh 5vw;max-width:1280px;background:#f4f6fa;color:#17253c;font:16px/1.5 system-ui}
+header,.bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+strong{font-size:22px;letter-spacing:-1px}
+strong b{display:inline-block;background:#214fcf;color:white;border-radius:9px;padding:0 8px;margin-right:8px}
+small{color:#126849;background:#ddf4ea;padding:5px 12px;border-radius:20px}
+h1{font-size:clamp(30px,4vw,50px);letter-spacing:-.05em;line-height:1.12;margin:6vh 0 12px}
+p,footer,#count{color:#55637a}
+main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:30px 0 18px}
+section{border:1px solid #d6deeb;border-radius:16px;background:white;box-shadow:0 5px 16px #20387408;overflow:hidden}
+.bar,footer{padding:13px 18px;font-size:14px;min-height:65px}
+button{font:600 14px system-ui;color:#204ac2;background:#eef3ff;border:0;padding:10px 13px;border-radius:9px;cursor:pointer}
+button:hover{background:#dbe6ff}
+#copy{background:#214fcf;color:white}
+button:disabled{opacity:.5;cursor:default}
+textarea{display:block;width:100%;height:230px;border:solid #e1e6ef;border-width:1px 0;padding:18px;resize:vertical;tab-size:12;font:14px/1.75 Consolas,monospace;color:inherit;outline-offset:-3px}
+#output{background:#17253c;color:#dcf6ff}
+#output::placeholder{color:#b2bfd2}
+input{accent-color:#214fcf}
+#preview{overflow:auto;max-height:350px;border-top:1px solid #e1e6ef}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:11px 18px;white-space:pre;vertical-align:top;border-bottom:1px solid #e7ebf2}
+th,tr:nth-child(odd) td{background:#f6f8fc}
+#preview:empty:after{content:"Paste cells or try the example to see your table.";display:block;text-align:center;padding:36px;color:#64738b}
+@media(max-width:740px){main{grid-template-columns:1fr}textarea{height:150px}}
+</style>
+<header><strong><b>▦</b>PasteTable</strong><small>● Works offline</small></header>
+<h1>Spreadsheet to GitHub Markdown</h1>
+<p>Copy cells from Excel or Google Sheets and paste below. Your data stays in this browser.</p>
+<main>
+<section>
+<div class="bar"><label for="source"><b>Spreadsheet cells</b></label><button id="example">Try example</button></div>
+<textarea id="source" wrap="off" spellcheck="false" placeholder="Paste tab-separated cells here…"></textarea>
+<div class="bar"><label><input type="checkbox" id="header" checked> First row is a header</label><button id="clear">Clear</button></div>
+</section>
+<section>
+<div class="bar"><label for="output"><b>Markdown</b></label><button id="copy" disabled>Copy Markdown</button></div>
+<textarea readonly id="output" wrap="off" placeholder="Your Markdown will appear here"></textarea>
+<footer id="feedback" role="status"></footer>
+</section>
+</main>
+<section><div class="bar"><b>Table preview</b><span id="count"></span></div><div id="preview"></div></section>
+<script id="core">
+function parseTSV(text) {
+  const s = text.replace(/\r\n?/g, '\n');
+  const rows = [];
+  let row = [], cell = '', quoted = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (quoted) {
+      if (c !== '"') cell += c;
+      else if (s[i+1] === '"') { cell += '"'; i++; }
+      else quoted = false;
+    } else if (c === '"' && !cell) quoted = true;
+    else if (c === '\t' || c === '\n') {
+      row.push(cell);
+      cell = '';
+      if (c === '\n') { rows.push(row); row = []; }
+    } else cell += c;
+  }
+  if (quoted) throw Error('Close the quoted cell or paste the complete range.');
+  if (s && !s.endsWith('\n')) rows.push([...row, cell]);
+  return rows;
+}
+
+function escapeCell(value) {
+  return value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+    .replace(/[\\|*_`~\[\]]/g, '\\$&').replaceAll('\n','<br>').replaceAll('\t','&#9;');
+}
+
+function convert(text, hasHeader = true) {
+  const rows = parseTSV(text);
+  const width = rows.reduce((n,r) => Math.max(n,r.length),0);
+  if (!width) return {rows, markdown:''};
+  if ((rows.length+1)*width > 500000) throw Error('Select a smaller range (up to 500,000 cells including headers and padding).');
+  if (!hasHeader) rows.unshift(Array.from({length:width},(_,i) => 'Column '+(i+1)));
+  const lines = rows.map(row => {
+    while (row.length < width) row.push('');
+    return '| '+row.map(escapeCell).join(' | ')+' |';
+  });
+  lines.splice(1,0,'| '+'--- | '.repeat(width).trimEnd());
+  return {rows,markdown:lines.join('\n')};
+}
+</script>
+<script>
+const $ = id => document.getElementById(id);
+const source = $('source'), output = $('output'), feedback = $('feedback');
+function render() {
+  $('preview').replaceChildren();
+  $('count').textContent = output.value = '';
+  $('copy').disabled = true;
+  feedback.textContent = 'Quoted line breaks become <br> in Markdown.';
+  try {
+    const {rows,markdown} = convert(source.value,$('header').checked);
+    if (!rows.length) return;
+    output.value = markdown;
+    $('copy').disabled = false;
+    const table = document.createElement('table');
+    rows.slice(0,101).forEach((row,i) => {
+      const tr = table.insertRow();
+      row.slice(0,50).forEach(value => {
+        const cell = document.createElement(i ? 'td':'th');
+        cell.textContent = value;
+        tr.append(cell);
+      });
+    });
+    $('preview').append(table);
+    $('count').textContent = (rows.length-1)+' data rows × '+rows[0].length+' columns'
+      + (rows.length>101 || rows[0].length>50 ? ' · Showing up to 100 rows × 50 columns':'');
+  } catch (error) { feedback.textContent = error.message; }
+}
+source.oninput = $('header').onchange = render;
+$('example').onclick = () => {
+  source.value = 'Feature\tOwner\tStatus\nSearch | filters\tMaya\tReady\nExport\tKai\t"In review\nDue Friday"';
+  $('header').checked = true;
+  render();
+};
+$('clear').onclick = () => { source.value = ''; render(); source.focus(); };
+$('copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(output.value);
+    feedback.textContent = 'Markdown copied.';
+  } catch {
+    output.focus();
+    output.select();
+    feedback.textContent = 'Text selected. Press Ctrl+C or ⌘C to copy.';
+  }
+};
+render();
+</script>
+</html>
